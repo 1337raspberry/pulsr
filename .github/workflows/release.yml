@@ -10,7 +10,9 @@ name: Release
 # The tag has to be the version in Cargo.toml with a `v` in front. A suffix
 # after a hyphen (v0.2.0-rc1) is allowed and marks the release as a
 # pre-release. Running the workflow by hand with a tag builds that tag
-# again and replaces the files on its release.
+# again and replaces the files on its release, as long as the release is
+# still a draft: a published release keeps its files, because the Homebrew
+# formula pins their hashes.
 #
 # The Linux builds are linked statically against musl, so one file runs on
 # any distribution.
@@ -70,8 +72,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "release $TAG is already there; its files will be replaced"
+          if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [ "$draft" != "true" ]; then
+              echo "::error::release $TAG is published; its files are not replaced"
+              exit 1
+            fi
+            echo "draft release $TAG is already there; its files will be replaced"
             exit 0
           fi
           prerelease=
