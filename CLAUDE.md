@@ -31,12 +31,8 @@ PulseAudio native protocol (`src/audio/pulse.rs`).
 
 ## Releasing
 
-- Bump `version` in `Cargo.toml`, commit, then push `main` and the tag `v<version>`. `release.yml`
-  rejects a tag that does not match the Cargo version, builds on native runners, fails unless the
-  macOS binary is ad hoc signed, and leaves a draft release to be published by hand.
-- Then update the Homebrew tap (`1337raspberry/homebrew-tap`) with its `update.yml` workflow or
-  `scripts/update-formula.sh VERSION`. Both read the `.sha256` files of the published release, so
-  publish the draft first.
+- The release steps, through to the Homebrew tap, are in the `release` skill (`/release`).
+  `release.yml` fails unless the macOS binary is ad hoc signed.
 - Never re-tag or replace a published version: the formula pins each archive's hash.
 - The tap depends on the archive names (`pulsr-<version>-macos-apple-silicon`, `-linux-x86_64`,
   `-linux-arm64`, `.tar.gz` plus `.sha256`) and on `pulsr -help` printing `pulsr [options]` (the
