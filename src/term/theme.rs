@@ -345,7 +345,7 @@ impl Theme {
     pub fn terminal_reporting(reported: &Reported) -> Self {
         let light = reported.background.is_some_and(is_light);
         let mut theme = Self::terminal_in(reported.text.unwrap_or(if light { [0; 3] } else { [255; 3] }));
-        if let Some(stops) = palette_stops(&reported.accents, reported.background) {
+        if let Some(stops) = palette_stops(reported) {
             theme.gradients.push(Gradient { name: PALETTE.to_string(), stops });
         }
         theme
@@ -483,12 +483,13 @@ const ACCENTS: usize = 6;
 pub struct Reported {
     pub text: Option<Rgb>,
     pub background: Option<Rgb>,
+    pub cursor: Option<Rgb>,
     /// Palette colours 1 to 6.
     pub accents: [Option<Rgb>; ACCENTS],
 }
 
 impl Reported {
-    /// The colours in a terminal's whole replies to OSC 10, 11 and 4 queries.
+    /// The colours in a terminal's whole replies to OSC 10, 11, 12 and 4 queries.
     pub fn parse(reply: &str) -> Self {
         let answer = |code: &str| {
             let (_, rest) = reply.split_once(&format!("]{code};"))?;
@@ -497,6 +498,7 @@ impl Reported {
         Self {
             text: answer("10"),
             background: answer("11"),
+            cursor: answer("12"),
             accents: std::array::from_fn(|i| answer(&format!("4;{}", i + 1))),
         }
     }
@@ -510,6 +512,7 @@ impl Reported {
         Self {
             text: newer.text.or(self.text),
             background: newer.background.or(self.background),
+            cursor: newer.cursor.or(self.cursor),
             accents: std::array::from_fn(|i| newer.accents[i].or(self.accents[i])),
         }
     }
@@ -523,20 +526,57 @@ fn vividness([r, g, b]: Rgb) -> u8 {
 /// A colour drawn on a background differs from it by more than this, summed over its channels.
 const MIN_APART: i32 = 120;
 
-/// A gradient's colours from a palette's: the least vivid, the middling and the most
-/// vivid of those that show on the background. `None` with fewer than three.
-fn palette_stops(accents: &[Option<Rgb>], background: Option<Rgb>) -> Option<[Rgb; 3]> {
-    let apart = |a: &Rgb, b: &Rgb| (0..3).map(|i| (i32::from(a[i]) - i32::from(b[i])).abs()).sum::<i32>();
-    let shows = |colour: &Rgb| background.is_none_or(|behind| apart(colour, &behind) > MIN_APART);
-    let mut colours: Vec<Rgb> = accents.iter().flatten().copied().filter(shows).collect();
-    colours.sort_by_key(|colour| vividness(*colour));
-    match colours[..] {
-        [mildest, _, .., vividest] => Some([mildest, colours[colours.len() / 2], vividest]),
-        _ => None,
-    }
+/// A cursor or a text colour further than this from grey on the colour wheel is the
+/// theme's accent, or tinted with it. Text is only ever tinted a little.
+const CURSOR_TINT: f32 = 0.04;
+const TEXT_TINT: f32 = 0.015;
+
+/// A colour's place on the colour wheel, its hue the angle and grey in the middle: the
+/// a and b of OKLab.
+fn on_wheel(colour: Rgb) -> [f32; 2] {
+    let [r, g, b] = colour.map(|channel| {
+        let c = f32::from(channel) / 255.0;
+        if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    });
+    let l = (0.412_221_46 * r + 0.536_332_55 * g + 0.051_445_995 * b).cbrt();
+    let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();
+    let s = (0.088_302_46 * r + 0.281_718_85 * g + 0.629_978_7 * b).cbrt();
+    [1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s, 0.025_904_037 * l + 0.782_771_77 * m - 0.808_675_77 * s]
 }
 
-/// The colour in a terminal's answer to an OSC 4, 10 or 11 query:
+/// The angle between two colours on the wheel, in radians.
+fn hues_apart(a: Rgb, b: Rgb) -> f32 {
+    let ([ax, ay], [bx, by]) = (on_wheel(a), on_wheel(b));
+    (ax * by - ay * bx).atan2(ax * bx + ay * by).abs()
+}
+
+/// How far it is across the wheel from one colour to another.
+fn across(a: Rgb, b: Rgb) -> f32 {
+    let ([ax, ay], [bx, by]) = (on_wheel(a), on_wheel(b));
+    (ax - bx).hypot(ay - by)
+}
+
+/// A gradient's colours from a palette's: the three nearest in hue to the accent, of
+/// those that show on the background. `None` with fewer than three. A palette can hold
+/// every hue whatever the theme's own is, and hues from all round make a muddy gradient.
+fn palette_stops(reported: &Reported) -> Option<[Rgb; 3]> {
+    let apart = |a: &Rgb, b: &Rgb| (0..3).map(|i| (i32::from(a[i]) - i32::from(b[i])).abs()).sum::<i32>();
+    let shows = |colour: &Rgb| reported.background.is_none_or(|behind| apart(colour, &behind) > MIN_APART);
+    let mut colours: Vec<Rgb> = reported.accents.iter().flatten().copied().filter(shows).collect();
+    let tinted = |colour: Option<Rgb>, least: f32| colour.filter(|&colour| across(colour, [128; 3]) > least);
+    let accent = tinted(reported.cursor, CURSOR_TINT)
+        .or(tinted(reported.text, TEXT_TINT))
+        .or(colours.iter().copied().max_by_key(|&colour| vividness(colour)))?;
+    colours.sort_by(|&a, &b| hues_apart(a, accent).total_cmp(&hues_apart(b, accent)));
+    let &[a, b, c, ..] = &colours[..] else { return None };
+    // The two furthest apart are the ends, so the way through the third is the shortest.
+    let length = |stops: &[Rgb; 3]| across(stops[0], stops[2]);
+    let orders = [[a, b, c], [a, c, b], [b, a, c]];
+    let [from, through, to] = orders.into_iter().max_by(|x, y| length(x).total_cmp(&length(y)))?;
+    Some(if vividness(from) <= vividness(to) { [from, through, to] } else { [to, through, from] })
+}
+
+/// The colour in a terminal's answer to an OSC 4, 10, 11 or 12 query:
 /// `rgb:RRRR/GGGG/BBBB`, each part one to four hex digits.
 fn reported_colour(reply: &str) -> Option<Rgb> {
     let (_, rest) = reply.split_once("rgb:")?;
@@ -686,7 +726,7 @@ mod tests {
     }
 
     #[test]
-    fn the_terminals_palette_makes_a_gradient_from_mild_to_vivid() {
+    fn the_terminals_palette_makes_a_gradient() {
         let reply = "\x1b]11;rgb:0202/0505/0909\x07\x1b]4;1;rgb:8181/3e3e/5959\x07\x1b]4;2;rgb:8888/8e8e/5e5e\x07\
                      \x1b]4;3;rgb:4646/b5b5/dbdb\x07\x1b]4;4;rgb:dada/8383/5656\x07\x1b]4;5;rgb:e5e5/2f2f/4242\x07\
                      \x1b]4;6;rgb:d4d4/c7c7/3838\x1b\\";
@@ -694,17 +734,13 @@ mod tests {
         assert_eq!((read.accents[0], read.accents[5]), (Some([0x81, 0x3e, 0x59]), Some([0xd4, 0xc7, 0x38])));
         let theme = Theme::terminal_reporting(&read);
         assert_eq!(theme.gradient_names(), "text, palette");
-        let palette = &theme.gradients[1];
-        // Olive is the nearest to grey, red the furthest from it.
-        assert_eq!(
-            (palette.at(0.0), palette.at(0.5), palette.at(1.0)),
-            ([0x88, 0x8e, 0x5e], [0x46, 0xb5, 0xdb], [0xe5, 0x2f, 0x42])
-        );
+        // With no accent to go by, the hues nearest the most vivid colour, red.
+        assert_eq!(theme.gradients[1].stops, [[0x81, 0x3e, 0x59], [0xda, 0x83, 0x56], [0xe5, 0x2f, 0x42]]);
 
         // A colour that would not show on the background is passed over.
         let accents = [Some([10, 5, 20]), Some([200, 0, 0]), Some([0, 150, 150]), Some([90, 90, 60]), None, None];
         let hidden = Reported { accents, ..read };
-        assert_eq!(Theme::terminal_reporting(&hidden).gradients[1].at(0.0), [90, 90, 60]);
+        assert!(!Theme::terminal_reporting(&hidden).gradients[1].stops.contains(&[10, 5, 20]));
         // Fewer than three colours are not a gradient.
         let few = Reported { accents: [Some([200, 0, 0]), Some([0, 150, 150]), None, None, None, None], ..read };
         assert_eq!(Theme::terminal_reporting(&few).gradient_names(), "text");
@@ -715,6 +751,31 @@ mod tests {
         // A later report changes only what it names.
         let later = read.with(Reported { text: Some([1, 2, 3]), ..Reported::default() });
         assert_eq!((later.text, later.background, later.accents), (Some([1, 2, 3]), read.background, read.accents));
+        let later = read.with(Reported::parse("\x1b]12;rgb:ffff/afaf/d1d1\x07"));
+        assert_eq!((later.cursor, later.text, later.accents), (Some([0xff, 0xaf, 0xd1]), read.text, read.accents));
+    }
+
+    #[test]
+    fn the_palettes_gradient_keeps_to_the_accent() {
+        let stops = |text: u32, background: u32, cursor: u32, accents: [u32; 6]| {
+            palette_stops(&Reported {
+                text: Some(rgb(text)),
+                background: Some(rgb(background)),
+                cursor: Some(rgb(cursor)),
+                accents: accents.map(|colour| Some(rgb(colour))),
+            })
+            .unwrap()
+        };
+        // Standard red, green, yellow and cyan, with blue and magenta made from a picture:
+        // the pink of the cursor leaves out the green.
+        let mixed = [0xed8796, 0xa6da95, 0xeed49f, 0xffafd1, 0xffb4a5, 0x8bd5ca];
+        assert_eq!(stops(0xf6dce4, 0x1d0f15, 0xffafd1, mixed), [0xffafd1, 0xed8796, 0xffb4a5].map(rgb));
+        // A grey cursor gives way to the tint of the text: here blue.
+        let nord = [0xbf616a, 0xa3be8c, 0xebcb8b, 0x81a1c1, 0xb48ead, 0x88c0d0];
+        assert_eq!(stops(0xd8dee9, 0x2e3440, 0xeceff4, nord), [0xb48ead, 0x81a1c1, 0x88c0d0].map(rgb));
+        // Neither is tinted, so the most vivid colour leads.
+        let plain = [0xc91b00, 0x00c200, 0xc7c400, 0x0225c7, 0xca30c7, 0x00c5c7];
+        assert_eq!(stops(0xffffff, 0x000000, 0xffffff, plain), [0xca30c7, 0xc91b00, 0xc7c400].map(rgb));
     }
 
     #[test]

@@ -51,7 +51,7 @@ Draws what the computer is playing as a ridge, in the terminal.
                 flat rows to the peaks: the theme's first by default; each
                 theme has its own, and all have text (the theme's text
                 colour throughout); terminal also has palette (its own
-                colours, mildest to most vivid) where it reports them.
+                colours nearest its accent) where it reports them.
                 The G key shows their names
   -mode MODE    the characters the ridge is drawn with:
                   octant      solid dots (the default in terminals known
@@ -217,8 +217,9 @@ const REPLY_SECONDS: f64 = 0.3;
 const LATE_REPLY_SECONDS: f64 = 0.25;
 /// Seconds between looks at the theme files and the terminal's colours.
 const COLOUR_POLL: f64 = 1.0;
-/// Asks the terminal for its text and background colours (OSC 10 and 11) and for palette colours 1 to 6 (OSC 4).
-const COLOUR_QUERY: &[u8] = b"\x1b]10;?\x1b\\\x1b]11;?\x1b\\\
+/// Asks the terminal for its text, background and cursor colours (OSC 10 to 12) and for palette
+/// colours 1 to 6 (OSC 4).
+const COLOUR_QUERY: &[u8] = b"\x1b]10;?\x1b\\\x1b]11;?\x1b\\\x1b]12;?\x1b\\\
     \x1b]4;1;?\x1b\\\x1b]4;2;?\x1b\\\x1b]4;3;?\x1b\\\x1b]4;4;?\x1b\\\x1b]4;5;?\x1b\\\x1b]4;6;?\x1b\\";
 
 /// Seconds of nothing but zero samples before the silence notice goes up.
