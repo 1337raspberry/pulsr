@@ -319,7 +319,8 @@ pub struct Theme {
     /// `None` leaves the terminal's own background showing.
     pub background: Option<Rgb>,
     pub text: Rgb,
-    /// Never empty. One is always "text": the text colour throughout.
+    /// Never empty, and the first is the default. One is always "text": the text colour
+    /// throughout.
     pub gradients: Vec<Gradient>,
 }
 
@@ -331,7 +332,7 @@ impl Theme {
     /// Palette is there to be chosen, flat until the terminal reports one.
     pub fn terminal() -> Self {
         let mut theme = Self::terminal_in([255; 3]);
-        theme.gradients.push(Gradient::flat(PALETTE, theme.text));
+        theme.gradients.insert(0, Gradient::flat(PALETTE, theme.text));
         theme
     }
 
@@ -341,12 +342,12 @@ impl Theme {
     }
 
     /// Lines in the reported text colour, or failing that white, or black on a light
-    /// background; and a gradient of the terminal's palette where it reports one.
+    /// background; and first, where it reports a palette, a gradient of that.
     pub fn terminal_reporting(reported: &Reported) -> Self {
         let light = reported.background.is_some_and(is_light);
         let mut theme = Self::terminal_in(reported.text.unwrap_or(if light { [0; 3] } else { [255; 3] }));
         if let Some(stops) = palette_stops(reported) {
-            theme.gradients.push(Gradient { name: PALETTE.to_string(), stops });
+            theme.gradients.insert(0, Gradient { name: PALETTE.to_string(), stops });
         }
         theme
     }
@@ -722,25 +723,25 @@ mod tests {
         assert_eq!(reporting(None, Some([0xf5; 3])).text, [0; 3]);
         assert_eq!(reporting(None, Some([0x10; 3])).text, [255; 3]);
         // Before any report, palette is there to be asked for.
-        assert_eq!(Theme::terminal().gradient_names(), "text, palette");
+        assert_eq!(Theme::terminal().gradient_names(), "palette, text");
     }
 
     #[test]
-    fn the_terminals_palette_makes_a_gradient() {
+    fn the_terminals_palette_is_its_first_gradient() {
         let reply = "\x1b]11;rgb:0202/0505/0909\x07\x1b]4;1;rgb:8181/3e3e/5959\x07\x1b]4;2;rgb:8888/8e8e/5e5e\x07\
                      \x1b]4;3;rgb:4646/b5b5/dbdb\x07\x1b]4;4;rgb:dada/8383/5656\x07\x1b]4;5;rgb:e5e5/2f2f/4242\x07\
                      \x1b]4;6;rgb:d4d4/c7c7/3838\x1b\\";
         let read = Reported::parse(reply);
         assert_eq!((read.accents[0], read.accents[5]), (Some([0x81, 0x3e, 0x59]), Some([0xd4, 0xc7, 0x38])));
         let theme = Theme::terminal_reporting(&read);
-        assert_eq!(theme.gradient_names(), "text, palette");
+        assert_eq!(theme.gradient_names(), "palette, text");
         // With no accent to go by, the hues nearest the most vivid colour, red.
-        assert_eq!(theme.gradients[1].stops, [[0x81, 0x3e, 0x59], [0xda, 0x83, 0x56], [0xe5, 0x2f, 0x42]]);
+        assert_eq!(theme.gradients[0].stops, [[0x81, 0x3e, 0x59], [0xda, 0x83, 0x56], [0xe5, 0x2f, 0x42]]);
 
         // A colour that would not show on the background is passed over.
         let accents = [Some([10, 5, 20]), Some([200, 0, 0]), Some([0, 150, 150]), Some([90, 90, 60]), None, None];
         let hidden = Reported { accents, ..read };
-        assert!(!Theme::terminal_reporting(&hidden).gradients[1].stops.contains(&[10, 5, 20]));
+        assert!(!Theme::terminal_reporting(&hidden).gradients[0].stops.contains(&[10, 5, 20]));
         // Fewer than three colours are not a gradient.
         let few = Reported { accents: [Some([200, 0, 0]), Some([0, 150, 150]), None, None, None, None], ..read };
         assert_eq!(Theme::terminal_reporting(&few).gradient_names(), "text");

@@ -38,8 +38,8 @@ Draws what the computer is playing as a ridge, in the terminal.
                 on it
   -settle       in silence the rows settle and stop, instead of
                 scrolling on
-  -theme NAME   the colours: terminal (the terminal's own text colour
-                on its own background, the default) or one of
+  -theme NAME   the colours: terminal (the terminal's own colours on
+                its own background, the default) or one of
                 greyscale, catppuccin-macchiato, catppuccin-mocha,
                 catppuccin-frappe, catppuccin-latte, dracula, nord,
                 nordic, gruvbox, gruvbox-hard, solarized-dark,
@@ -50,9 +50,9 @@ Draws what the computer is playing as a ridge, in the terminal.
                 which of the theme's gradients colours the lines, from the
                 flat rows to the peaks: the theme's first by default; each
                 theme has its own, and all have text (the theme's text
-                colour throughout); terminal also has palette (its own
-                colours nearest its accent) where it reports them.
-                The G key shows their names
+                colour throughout). The first of terminal is palette (the
+                terminal's own colours nearest its accent) where it
+                reports them, else text. The G key shows their names
   -mode MODE    the characters the ridge is drawn with:
                   octant      solid dots (the default in terminals known
                               to have them)
@@ -713,7 +713,7 @@ pub fn run(mut options: Options) -> i32 {
     }
     let mut screen = Screen::enter();
     let mut colours = terminal_colours();
-    // The terminal theme draws in the terminal's own text colour.
+    // The terminal theme draws in the terminal's own colours.
     let own = Theme::terminal_reporting(&colours);
     if options.theme.name == own.name {
         options.theme = own.clone();
@@ -1269,6 +1269,7 @@ mod tests {
         let options = parse(&[]).unwrap();
         assert!(!options.full && options.gradient.is_none());
         assert_eq!(options.theme, Theme::terminal());
+        assert_eq!(options.theme.gradients[0].name, "palette");
         let options = parse(&["-full", "-gradient", "aurora", "-theme", "nord"]).unwrap();
         assert!(options.full);
         assert_eq!((options.theme.name.as_str(), options.gradient.as_deref()), ("nord", Some("aurora")));
