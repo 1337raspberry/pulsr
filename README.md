@@ -94,14 +94,14 @@ theme files with a mistake are skipped, if your theme isnt working, quit and che
 pulsr follows colour changes as it runs, within a second:
 
 - a theme file that is rewritten is read again if you wanna live tweak your theme
-- the `terminal` theme follows the terminal's own colours, the text gradient (default) is just your text colour and the `palette` gradient (G key) is built from the terminal's palette.
+- the `terminal` theme follows the terminal's own colours, the `palette` gradient (default) is built from the terminal's palette, sticking close to its accent colour, and the `text` gradient (G key) is just your text colour. if your terminal doesn't report a palette you just get `text`.
 
 so with pywal or wallust, the `terminal` theme just works and stays up to date, for more control, have the tool write a theme file. a wallust template:
 
 ```
 background = {{background}}
 text = {{foreground}}
-gradient wal = {{color4}} {{color5}} {{color6}}
+gradient wal = {{color4}} {{cursor}} {{foreground}}
 ```
 
 and then in `wallust.toml`:
